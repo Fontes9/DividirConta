@@ -1,77 +1,98 @@
-# DividirConta
+DividirConta — Bill & Tip Splitter Android App
+==============================================
 
-![Android](https://img.shields.io/badge/Android-API%2024%2B-3DDC84?logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
-![Licença](https://img.shields.io/badge/Licen%C3%A7a-MIT-blue)
+Summary
+-------
 
-Aplicação Android simples e direta para dividir o valor de uma conta entre várias pessoas, incluindo percentagem de gorjeta. Elimina contas manuais em refeições ou despesas de grupo, calculando automaticamente o montante exato a pagar por cada pessoa.
+This repository contains **DividirConta**, a lightweight native Android application built with **Kotlin** and **Jetpack Compose (Material 3)**. Its goal is to split a shared bill among a group of people while factoring in a configurable tip percentage, keeping calculation logic decoupled from the declarative UI.
 
-## Índice
+Introduction
+------------
 
-- [Pré-requisitos e instalação](#pré-requisitos-e-instalação)
-- [Como usar](#como-usar)
-- [Contribuição e licença](#contribuição-e-licença)
+**DividirConta** provides a single-screen calculator designed for quick group dining and shared expense splitting with zero setup or network dependencies.
 
-## Pré-requisitos e instalação
-
-### Dependências necessárias
-
-- **Android Studio** (versão recente com suporte a Jetpack Compose)
-- **JDK 17+** (incluído no Android Studio)
-- **Android SDK** com API 24+ (emulador ou dispositivo físico)
-
-### Instalação e compilação
-
-```bash
-git clone https://github.com/Fontes9/DividirConta.git
-cd DividirConta
-```
-
-No Windows (PowerShell/CMD):
-
-```powershell
-.\gradlew.bat :app:assembleDebug
-```
-
-No macOS/Linux:
-
-```bash
-./gradlew :app:assembleDebug
-```
-
-Em alternativa, abra a pasta `DividirConta` no **Android Studio**, aguarde pelo **Gradle Sync** e clique em **Run**.
-
-## Como usar
-
-1. Introduza o **valor total da conta**.
-2. Defina a **percentagem de gorjeta** pretendida (ex.: `0%`, `10%`, `15%`).
-3. Indique o **número de pessoas** para dividir a despesa.
-4. Consulte imediatamente o **total por pessoa**, calculado segundo a fórmula `conta × (1 + gorjeta / 100) / pessoas`.
-
-### Exemplo prático
-
-- Conta: `80,00 €`
-- Gorjeta: `10%`
-- Pessoas: `4`
-- **Resultado por pessoa**: `22,00 €`
-
-### Estrutura principal
+1. **Bill amount (`Valor da Conta`)**: The user enters the total bill amount in euros (`€`), filtered to accept digits and decimal points.
+2. **Tip percentage (`Gorjeta`) & Group size (`Pessoas`)**: Side-by-side numeric inputs default to `10%` tip and `2` people, with `Pessoas` restricted to integer digits.
+3. **Calculation (`Calcular`)**: The action button remains disabled until a non-blank bill amount and a positive integer number of people are provided. Tapping it computes the per-person total using the formula:
 
 ```text
-app/src/main/java/com/upca/dividirconta/
-├── MainActivity.kt        # Ponto de entrada da aplicação
-├── DividirContaView.kt    # Interface em Jetpack Compose
-└── DividirContaBrain.kt   # Lógica de cálculo do total por pessoa
+totalPerPerson = bill * (1 + tip / 100) / people
 ```
 
-## Contribuição e licença
+4. **Result display**: Once calculated, a translucent result card appears below the button displaying the formatted per-person share in euros (`%.2f €`).
 
-### Contribuição
+Android Architecture
+--------------------
 
-1. Abra uma *issue* para reportar bugs ou propor melhorias.
-2. Faça *fork* do repositório e crie uma *branch* para a sua alteração (`git checkout -b feature/melhoria`).
-3. Submeta um *Pull Request* com uma breve explicação da alteração.
+Because DividirConta is a focused single-screen utility with no persistence or networking requirements, it uses a minimal **UI + Domain Brain** separation inside `com.upca.dividirconta` rather than introducing unnecessary ViewModel or Repository boilerplate.
 
-### Licença
+From the bottom up, we now describe the implementation of each of the represented components:
 
-Este projeto está disponível sob a licença **MIT**.
+### Domain Logic (`DividirContaBrain`)
+
+`DividirContaBrain` encapsulates the pure arithmetic calculation and guards against invalid group sizes (`pessoas <= 0`):
+
+```kotlin
+package com.upca.dividirconta
+
+class DividirContaBrain {
+    fun totalPorPessoa(conta: Double, gorjeta: Double, pessoas: Int): Double {
+        if (pessoas <= 0) return 0.0
+        return conta * (1 + gorjeta / 100) / pessoas
+    }
+}
+```
+
+### UI — Jetpack Compose (`DividirContaView`)
+
+`DividirContaView` renders a dark vertical gradient background (`#2C3E50` to `#000000`) with a centered glassmorphism-style card (`RoundedCornerShape(32.dp)` with translucent white linear gradients and border). Local screen state (`contaTexto`, `gorjetaTexto`, `pessoasTexto`, `total`, `calculado`) and the `DividirContaBrain` instance are held with `remember` / `mutableStateOf`:
+
+```kotlin
+@Composable
+fun DividirContaView(modifier: Modifier = Modifier) {
+    var contaTexto by remember { mutableStateOf("") }
+    var gorjetaTexto by remember { mutableStateOf("10") }
+    var pessoasTexto by remember { mutableStateOf("2") }
+    var total by remember { mutableStateOf(0.0) }
+    var calculado by remember { mutableStateOf(false) }
+    val brain = remember { DividirContaBrain() }
+    [...]
+    Button(
+        onClick = {
+            total = brain.totalPorPessoa(
+                contaTexto.toDoubleOrNull() ?: 0.0,
+                gorjetaTexto.toDoubleOrNull() ?: 0.0,
+                pessoasTexto.toIntOrNull() ?: 0
+            )
+            calculado = true
+        },
+        [...]
+        enabled = contaTexto.isNotBlank() && pessoasTexto.isNotBlank() && (pessoasTexto.toIntOrNull() ?: 0) > 0
+    ) {
+        Text("Calcular", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+    [...]
+}
+```
+
+### Entry Point (`MainActivity`)
+
+`MainActivity` extends `ComponentActivity` and mounts `DividirContaView()` inside `DividirContaTheme(darkTheme = false, dynamicColor = false)` and a full-size Material 3 `Surface`.
+
+Discussion
+----------
+
+DividirConta intentionally favors simplicity: isolating the formula in `DividirContaBrain` makes the business rule trivially unit-testable on the JVM without Android dependencies, while Jetpack Compose handles layout, input filtering, and conditional result rendering in a single self-contained file.
+
+Several practical trade-offs are worth noting if the app were to evolve beyond an introductory utility:
+
+- **Configuration change persistence**: Using `remember` instead of `rememberSaveable` (or a `ViewModel`) means entered values and the calculated result reset on screen rotation. Switching the input states to `rememberSaveable` would preserve user input across configuration changes with minimal overhead.
+- **Decimal input validation & currency precision**: Filtering with `c.isDigit() || c == '.'` allows multiple decimal points (e.g., `"12..5"`), which causes `toDoubleOrNull()` to fall back to `0.0`. Using `BigDecimal` for monetary math and validating at most one decimal separator (or locale-aware comma/dot handling) would make financial rounding exact.
+- **Live calculation vs. explicit trigger**: Computing the split only when the user taps `Calcular` keeps the UI calm, though deriving `total` reactively from the input fields (or clearing `calculado` on edit) would prevent stale results from remaining visible after an input is modified.
+
+License & copyright
+-------------------
+
+Copyright 2026 Tiago Fontes
+
+Licensed under [MIT License](LICENSE)
